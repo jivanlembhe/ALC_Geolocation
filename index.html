@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta http-equiv="content-type" content="text/html; charset=UTF-8">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ALC Network — Interactive Map Dashboard</title>
+
+<!-- =========================================================
+     EXTERNAL DEPENDENCIES (all open-source, CDN-loaded)
+     - Leaflet:                base map engine
+     - Leaflet.markercluster:  marker clustering
+     - Leaflet.heat:           heatmap layer
+     - SheetJS (xlsx):         in-browser Excel parsing
+     ========================================================= -->
+<link rel="stylesheet" href="index_files/leaflet.css">
+<link rel="stylesheet" href="index_files/MarkerCluster.css">
+<link rel="stylesheet" href="index_files/MarkerCluster.Default.css">
+<link rel="preconnect" href="https://fonts.googleapis.com/">
+<link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin="">
+<link href="index_files/css2.css" rel="stylesheet">
+
+<style>
+  /* =========================================================
+     DESIGN SYSTEM — clean light theme, professional GIS
+     ========================================================= */
+  :root {
+    --bg:           #f7f6f2;
+    --panel:        #ffffff;
+    --ink:          #1a1c1f;
+    --ink-soft:     #5a6068;
+    --ink-faint:    #8a9099;
+    --line:         #e6e4dd;
+    --line-strong:  #d4d0c4;
+    --accent:       #c8472b;      /* terracotta — high-contrast on light */
+    --accent-soft:  #f4dcd3;
+    --accent-ink:   #8a2e18;
+    --ok:           #2f7d4e;
+    --warn:         #b8860b;
+    --shadow-sm:    0 1px 2px rgba(20,22,25,0.04), 0 1px 3px rgba(20,22,25,0.06);
+    --shadow-md:    0 4px 12px rgba(20,22,25,0.06), 0 2px 4px rgba(20,22,25,0.04);
+    --shadow-lg:    0 12px 32px rgba(20,22,25,0.10), 0 4px 8px rgba(20,22,25,0.05);
+    --radius:       10px;
+    --radius-sm:    6px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ===== Layout ===== */
+  .app {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ===== Sidebar (filter panel) ===== */
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: var(--shadow-md);
+    z-index: 500;
+  }
+
+  .sidebar-header {
+    padding: 22px 24px 18px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #ffffff 0%, #fafaf6 100%);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .brand-mark {
+    width: 28px; height: 28px;
+    border-radius: 6px;
+    background: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff;
+    font-family: 'Fraunces', serif;
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .brand-title {
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    font-size: 19px;
+    letter-spacing: -0.01em;
+  }
+  .brand-subtitle {
+    font-size: 12px;
+    color: var(--ink-soft);
+    letter-spacing: 0.02em;
+  }
+
+  /* ===== Sidebar body ===== */
+  .sidebar-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 24px 24px;
+  }
+  .sidebar-body::-webkit-scrollbar { width: 6px; }
+  .sidebar-body::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 3px; }
+
+  .section {
+    margin-bottom: 22px;
+  }
+  .section-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-faint);
+    margin-bottom: 10px;
+  }
+
+  /* ===== Stats cards ===== */
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+  .stat {
+    background: #fafaf6;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+  }
+  .stat-value {
+    font-family: 'Fraunces', serif;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .stat-label {
+    font-size: 10.5px;
+    color: var(--ink-soft);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-top: 3px;
+  }
+
+  /* ===== Inputs ===== */
+  .field {
+    margin-bottom: 12px;
+  }
+  .field-label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    margin-bottom: 6px;
+  }
+  input[type="text"], select {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: #fff;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--ink);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input[type="text"]:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  select { cursor: pointer; }
+  select:disabled { background: #f4f3ee; color: var(--ink-faint); cursor: not-allowed; }
+
+  .search-wrap { position: relative; }
+  .search-wrap input { padding-left: 32px; }
+  .search-wrap::before {
+    content: '';
+    position: absolute;
+    left: 11px; top: 50%;
+    transform: translateY(-50%);
+    width: 13px; height: 13px;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a6068' stroke-width='2.5' stroke-linecap='round'><circle cx='11' cy='11' r='7'/><path d='m20 20-3.5-3.5'/></svg>");
+    background-size: contain;
+    background-repeat: no-repeat;
+    pointer-events: none;
+  }
+
+  /* ===== Toggles ===== */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+  }
+  .toggle-row + .toggle-row { border-top: 1px dashed var(--line); }
+  .toggle-label {
+    font-size: 13px;
+    color: var(--ink);
+  }
+  .toggle-label small { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 1px; }
+  .switch {
+    position: relative;
+    width: 34px; height: 20px;
+    background: var(--line-strong);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.2s;
+    flex-shrink: 0;
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 16px; height: 16px;
+    background: #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    transition: left 0.2s;
+  }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { left: 16px; }
+
+  /* ===== File upload ===== */
+  .upload-zone {
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--radius-sm);
+    padding: 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    background: #fafaf6;
+  }
+  .upload-zone:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .upload-zone strong { display: block; font-size: 13px; margin-bottom: 2px; }
+  .upload-zone small { color: var(--ink-soft); font-size: 11px; }
+  .upload-zone input { display: none; }
+
+  /* ===== Reset button ===== */
+  .btn-reset {
+    width: 100%;
+    padding: 9px;
+    background: #fff;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn-reset:hover { background: var(--bg); color: var(--ink); border-color: var(--ink-soft); }
+
+  /* ===== Map ===== */
+  .map-wrap {
+    position: relative;
+    height: 100%;
+    width: 100%;
+  }
+  #map { height: 100%; width: 100%; background: #eef0ed; }
+
+  /* Mobile menu toggle (hidden on desktop) */
+  .mobile-toggle {
+    display: none;
+    position: absolute;
+    top: 12px; left: 12px;
+    z-index: 1000;
+    width: 42px; height: 42px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+  }
+  .mobile-toggle svg { width: 20px; height: 20px; stroke: var(--ink); }
+
+  /* ===== Legend ===== */
+  .legend {
+    position: absolute;
+    bottom: 18px;
+    right: 18px;
+    background: #fff;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+    z-index: 500;
+    min-width: 150px;
+  }
+  .legend-title {
+    font-weight: 700;
+    text-transform: uppercase;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--ink-faint);
+    margin-bottom: 8px;
+  }
+  .legend-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  .legend-swatch { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+
+  /* ===== Loading overlay ===== */
+  .loader {
+    position: absolute;
+    inset: 0;
+    background: rgba(247,246,242,0.85);
+    backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    font-family: 'Fraunces', serif;
+    font-size: 16px;
+    color: var(--ink-soft);
+  }
+  .loader.show { display: flex; }
+
+  /* ===== Popup styling ===== */
+  .leaflet-popup-content-wrapper {
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    padding: 0;
+  }
+  .leaflet-popup-content { margin: 0; min-width: 280px; }
+  .popup {
+    font-family: 'Inter', sans-serif;
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  .popup-header {
+    padding: 12px 14px 10px;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-ink) 100%);
+    color: #fff;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .popup-code {
+    font-size: 10.5px;
+    opacity: 0.85;
+    letter-spacing: 0.06em;
+    font-weight: 500;
+  }
+  .popup-name {
+    font-family: 'Fraunces', serif;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.25;
+    margin-top: 2px;
+  }
+  .popup-body { padding: 12px 14px 14px; }
+  .popup-row {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    gap: 8px;
+    padding: 4px 0;
+    border-bottom: 1px dashed var(--line);
+  }
+  .popup-row:last-child { border-bottom: none; }
+  .popup-key {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-faint);
+    font-weight: 600;
+    padding-top: 1px;
+  }
+  .popup-val { color: var(--ink); line-height: 1.4; word-break: break-word; }
+  .popup-pill {
+    display: inline-block;
+    padding: 2px 7px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    border-radius: 99px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  /* ===== District tooltip ===== */
+  .district-tooltip {
+    background: #1a1c1f !important;
+    color: #fff !important;
+    border: none !important;
+    border-radius: 4px !important;
+    padding: 6px 9px !important;
+    font-family: 'Inter', sans-serif !important;
+    font-size: 11.5px !important;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25) !important;
+  }
+  .district-tooltip::before { border-top-color: #1a1c1f !important; }
+  .district-tooltip strong { font-family: 'Fraunces', serif; font-weight: 600; font-size: 13px; display: block; }
+  .district-tooltip small { opacity: 0.7; font-size: 10.5px; }
+
+  /* ===== Cluster styling ===== */
+  .marker-cluster {
+    background-color: rgba(200,71,43,0.18) !important;
+  }
+  .marker-cluster div {
+    background-color: var(--accent) !important;
+    color: #fff !important;
+    font-family: 'Inter', sans-serif !important;
+    font-weight: 600 !important;
+    font-size: 12px !important;
+  }
+
+  /* ===== Responsive ===== */
+  @media (max-width: 768px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar {
+      position: absolute;
+      top: 0; left: 0;
+      height: 100%;
+      width: 86%;
+      max-width: 340px;
+      transform: translateX(-100%);
+      transition: transform 0.25s ease;
+      z-index: 1500;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .mobile-toggle { display: flex; }
+    .legend { bottom: 12px; right: 12px; font-size: 10.5px; padding: 9px 11px; }
+    .leaflet-popup-content { min-width: 220px; }
+  }
+</style>
+</head>
+<body class="">
+
+<div class="app">
+
+  <!-- ============================================
+       SIDEBAR — filter panel
+       ============================================ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="brand">
+        <div class="brand-mark">A</div>
+        <div>
+          <div class="brand-title">ALC Network</div>
+          <div class="brand-subtitle">Interactive Map Dashboard</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-body">
+
+      <!-- Live stats -->
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-value" id="stat-visible">5,774</div>
+          <div class="stat-label">Visible</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-total">5,774</div>
+          <div class="stat-label">Total Centers</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-districts">36</div>
+          <div class="stat-label">Districts</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-talukas">353</div>
+          <div class="stat-label">Talukas</div>
+        </div>
+      </div>
+
+      <!-- Search -->
+      <div class="section">
+        <div class="section-label">Search</div>
+        <div class="field search-wrap">
+          <input type="text" id="search-input" placeholder="Center code or name…" autocomplete="off">
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="section">
+        <div class="section-label">Filters</div>
+        <div class="field">
+          <label class="field-label" for="filter-district">District</label>
+          <select id="filter-district"><option value="" selected="selected">All districts</option><option value="Ahilyanagar">Ahilyanagar</option><option value="Akola">Akola</option><option value="Amravati">Amravati</option><option value="Beed">Beed</option><option value="Bhandara">Bhandara</option><option value="Buldhana">Buldhana</option><option value="Chandrapur">Chandrapur</option><option value="Chhatrapati Sambhajinagar">Chhatrapati Sambhajinagar</option><option value="Dharashiv">Dharashiv</option><option value="Dhule">Dhule</option><option value="Gadchiroli">Gadchiroli</option><option value="Gondia">Gondia</option><option value="Hingoli">Hingoli</option><option value="Jalgaon">Jalgaon</option><option value="Jalna">Jalna</option><option value="Kolhapur">Kolhapur</option><option value="Latur">Latur</option><option value="Mumbai">Mumbai</option><option value="Mumbai Suburban">Mumbai Suburban</option><option value="Nagpur">Nagpur</option><option value="Nanded">Nanded</option><option value="Nandurbar">Nandurbar</option><option value="Nashik">Nashik</option><option value="Palghar">Palghar</option><option value="Parbhani">Parbhani</option><option value="Pune">Pune</option><option value="Raigad">Raigad</option><option value="Ratnagiri">Ratnagiri</option><option value="Sangli">Sangli</option><option value="Satara">Satara</option><option value="Sindhudurg">Sindhudurg</option><option value="Solapur">Solapur</option><option value="Thane">Thane</option><option value="Wardha">Wardha</option><option value="Washim">Washim</option><option value="Yavatmal">Yavatmal</option></select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="filter-taluka">Taluka</label>
+          <select id="filter-taluka" disabled="disabled"><option value="" selected="selected">All talukas</option></select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="filter-alctype">ALC Type</label>
+          <select id="filter-alctype"><option value="" selected="selected">All types</option><option value="KLiC NCR 2026">KLiC NCR 2026</option><option value="KLiC Renewal">KLiC Renewal</option><option value="MS-CIT NCR 2026">MS-CIT NCR 2026</option><option value="MS-CIT Renewal">MS-CIT Renewal</option><option value="Satellite Centers">Satellite Centers</option><option value="Special ALC 2025">Special ALC 2025</option></select>
+        </div>
+        <button class="btn-reset" id="btn-reset">Reset all filters</button>
+      </div>
+
+      <!-- Layer toggles -->
+      <div class="section">
+        <div class="section-label">Map Layers</div>
+        <div class="toggle-row">
+          <div class="toggle-label">Cluster markers<small>Group nearby centers</small></div>
+          <div class="switch on" id="toggle-cluster"></div>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-label">Heatmap<small>Density visualization</small></div>
+          <div class="switch" id="toggle-heat"></div>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-label">District boundaries<small>GeoJSON overlay</small></div>
+          <div class="switch on" id="toggle-districts"></div>
+        </div>
+      </div>
+
+      <!-- Data upload -->
+      <div class="section">
+        <div class="section-label">Data Source</div>
+        <label class="upload-zone" for="file-input">
+          <strong>Upload .xlsx file</strong>
+          <small>Or use built-in sample data</small>
+          <input type="file" id="file-input" accept=".xlsx,.xls,.csv">
+        </label>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- ============================================
+       MAP
+       ============================================ -->
+  <div class="map-wrap">
+    <button class="mobile-toggle" id="mobile-toggle" aria-label="Toggle filters">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+    </button>
+
+    <div id="map" class="leaflet-container leaflet-touch leaflet-fade-anim leaflet-grab leaflet-touch-drag leaflet-touch-zoom" style="position: relative;" tabindex="0"><div class="leaflet-pane leaflet-map-pane" style="transform: translate3d(-242.052px, 53px, 0px);"><div class="leaflet-pane leaflet-tile-pane"><div class="leaflet-layer " style="z-index: 1; opacity: 1;"><div class="leaflet-tile-container leaflet-zoom-animated" style="z-index: 18; transform: translate3d(1272px, 228px, 0px) scale(0.5);"></div><div class="leaflet-tile-container leaflet-zoom-animated" style="z-index: 19; transform: translate3d(1018px, 66px, 0px) scale(1);"><img alt="" src="index_files/57_009.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(75px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/58_005.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(75px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/57_004.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-181px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/57_006.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(331px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/58_007.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-181px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/58.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(331px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/56_005.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(75px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/59_008.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(75px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/56.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-181px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/56_008.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(331px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/59_007.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-181px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/59_004.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(331px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/57_007.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-437px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/57_002.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(587px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/58_006.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-437px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/58_009.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(587px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/56_002.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-437px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/56_009.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(587px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/59_006.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-437px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/59_002.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(587px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/55_002.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(75px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/60_005.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(75px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/55_006.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-181px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/55_005.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(331px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/60_002.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-181px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/60_004.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(331px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/57_003.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-693px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/57_005.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(843px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/58_008.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-693px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/58_003.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(843px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/55_009.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-437px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/55_003.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(587px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/60_008.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-437px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/60.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(587px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/56_003.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-693px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/56_004.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(843px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/59_009.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-693px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/59_003.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(843px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/55_008.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-693px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/55_004.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(843px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/60_009.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-693px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/60_003.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(843px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/57.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-949px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/57_008.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(1099px, 254px, 0px); opacity: 1;"><img alt="" src="index_files/58_004.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-949px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/58_002.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(1099px, 510px, 0px); opacity: 1;"><img alt="" src="index_files/56_007.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-949px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/56_006.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(1099px, -2px, 0px); opacity: 1;"><img alt="" src="index_files/59.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-949px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/59_005.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(1099px, 766px, 0px); opacity: 1;"><img alt="" src="index_files/55_007.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-949px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/55.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(1099px, -258px, 0px); opacity: 1;"><img alt="" src="index_files/60_006.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-949px, 1022px, 0px); opacity: 1;"><img alt="" src="index_files/60_007.png" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(1099px, 1022px, 0px); opacity: 1;"></div></div></div><div class="leaflet-pane leaflet-overlay-pane"><canvas class="leaflet-zoom-animated" style="transform: translate3d(44px, -173px, 0px); width: 2374px; height: 1446px;" width="2374" height="1446"></canvas></div><div class="leaflet-pane leaflet-shadow-pane"></div><div class="leaflet-pane leaflet-marker-pane"><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(2001px, 121px, 0px); z-index: 121; opacity: 1;" tabindex="0" role="button"><div><span>47</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1448px, 116px, 0px); z-index: 116; opacity: 1;" tabindex="0" role="button"><div><span>39</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1527px, 124px, 0px); z-index: 124; opacity: 1;" tabindex="0" role="button"><div><span>16</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1448px, 215px, 0px); z-index: 215; opacity: 1;" tabindex="0" role="button"><div><span>59</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1488px, 176px, 0px); z-index: 176; opacity: 1;" tabindex="0" role="button"><div><span>105</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1377px, 599px, 0px); z-index: 599; opacity: 1;" tabindex="0" role="button"><div><span>10</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1457px, 642px, 0px); z-index: 642; opacity: 1;" tabindex="0" role="button"><div><span>18</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1400px, 635px, 0px); z-index: 635; opacity: 1;" tabindex="0" role="button"><div><span>56</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1443px, 583px, 0px); z-index: 583; opacity: 1;" tabindex="0" role="button"><div><span>188</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1548px, 500px, 0px); z-index: 500; opacity: 1;" tabindex="0" role="button"><div><span>55</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1441px, 498px, 0px); z-index: 498; opacity: 1;" tabindex="0" role="button"><div><span>141</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1477px, 551px, 0px); z-index: 551; opacity: 1;" tabindex="0" role="button"><div><span>206</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1749px, 366px, 0px); z-index: 366; opacity: 1;" tabindex="0" role="button"><div><span>66</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1598px, 438px, 0px); z-index: 438; opacity: 1;" tabindex="0" role="button"><div><span>103</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1721px, 334px, 0px); z-index: 334; opacity: 1;" tabindex="0" role="button"><div><span>123</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1611px, 481px, 0px); z-index: 481; opacity: 1;" tabindex="0" role="button"><div><span>87</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1675px, 405px, 0px); z-index: 405; opacity: 1;" tabindex="0" role="button"><div><span>232</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1555px, 192px, 0px); z-index: 192; opacity: 1;" tabindex="0" role="button"><div><span>90</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1590px, 152px, 0px); z-index: 152; opacity: 1;" tabindex="0" role="button"><div><span>81</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1633px, 216px, 0px); z-index: 216; opacity: 1;" tabindex="0" role="button"><div><span>117</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1980px, 297px, 0px); z-index: 297; opacity: 1;" tabindex="0" role="button"><div><span>11</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1982px, 216px, 0px); z-index: 216; opacity: 1;" tabindex="0" role="button"><div><span>25</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1923px, 266px, 0px); z-index: 266; opacity: 1;" tabindex="0" role="button"><div><span>81</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1833px, 182px, 0px); z-index: 182; opacity: 1;" tabindex="0" role="button"><div><span>41</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1892px, 215px, 0px); z-index: 215; opacity: 1;" tabindex="0" role="button"><div><span>70</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1813px, 129px, 0px); z-index: 129; opacity: 1;" tabindex="0" role="button"><div><span>71</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1963px, 156px, 0px); z-index: 156; opacity: 1;" tabindex="0" role="button"><div><span>106</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1900px, 140px, 0px); z-index: 140; opacity: 1;" tabindex="0" role="button"><div><span>243</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-small leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1712px, 105px, 0px); z-index: 105; opacity: 1;" tabindex="0" role="button"><div><span>6</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1785px, 270px, 0px); z-index: 270; opacity: 1;" tabindex="0" role="button"><div><span>79</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1687px, 176px, 0px); z-index: 176; opacity: 1;" tabindex="0" role="button"><div><span>153</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1757px, 162px, 0px); z-index: 162; opacity: 1;" tabindex="0" role="button"><div><span>126</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1803px, 219px, 0px); z-index: 219; opacity: 1;" tabindex="0" role="button"><div><span>54</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1711px, 259px, 0px); z-index: 259; opacity: 1;" tabindex="0" role="button"><div><span>139</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1487px, 453px, 0px); z-index: 453; opacity: 1;" tabindex="0" role="button"><div><span>112</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1463px, 303px, 0px); z-index: 303; opacity: 1;" tabindex="0" role="button"><div><span>21</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1391px, 211px, 0px); z-index: 211; opacity: 1;" tabindex="0" role="button"><div><span>16</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1332px, 263px, 0px); z-index: 263; opacity: 1;" tabindex="0" role="button"><div><span>52</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1419px, 265px, 0px); z-index: 265; opacity: 1;" tabindex="0" role="button"><div><span>180</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1374px, 555px, 0px); z-index: 555; opacity: 1;" tabindex="0" role="button"><div><span>31</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1422px, 433px, 0px); z-index: 433; opacity: 1;" tabindex="0" role="button"><div><span>22</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1343px, 402px, 0px); z-index: 402; opacity: 1;" tabindex="0" role="button"><div><span>40</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1393px, 490px, 0px); z-index: 490; opacity: 1;" tabindex="0" role="button"><div><span>105</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1483px, 366px, 0px); z-index: 366; opacity: 1;" tabindex="0" role="button"><div><span>112</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1338px, 335px, 0px); z-index: 335; opacity: 1;" tabindex="0" role="button"><div><span>800</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1420px, 383px, 0px); z-index: 383; opacity: 1;" tabindex="0" role="button"><div><span>400</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1624px, 379px, 0px); z-index: 379; opacity: 1;" tabindex="0" role="button"><div><span>49</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1533px, 424px, 0px); z-index: 424; opacity: 1;" tabindex="0" role="button"><div><span>89</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1587px, 263px, 0px); z-index: 263; opacity: 1;" tabindex="0" role="button"><div><span>129</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-medium leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1664px, 315px, 0px); z-index: 315; opacity: 1;" tabindex="0" role="button"><div><span>71</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1523px, 274px, 0px); z-index: 274; opacity: 1;" tabindex="0" role="button"><div><span>309</span></div></div><div class="leaflet-marker-icon marker-cluster marker-cluster-large leaflet-zoom-animated leaflet-interactive" style="margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; transform: translate3d(1575px, 344px, 0px); z-index: 344; opacity: 1;" tabindex="0" role="button"><div><span>189</span></div></div></div><div class="leaflet-pane leaflet-tooltip-pane"></div><div class="leaflet-pane leaflet-popup-pane"></div><div class="leaflet-proxy leaflet-zoom-animated" style="transform: translate3d(22922.1px, 14821.5px, 0px) scale(64);"></div></div><div class="leaflet-control-container"><div class="leaflet-top leaflet-left"><div class="leaflet-control-zoom leaflet-bar leaflet-control"><a class="leaflet-control-zoom-in" href="#" title="Zoom in" role="button" aria-label="Zoom in" aria-disabled="false"><span aria-hidden="true">+</span></a><a class="leaflet-control-zoom-out" href="#" title="Zoom out" role="button" aria-label="Zoom out" aria-disabled="false"><span aria-hidden="true">−</span></a></div></div><div class="leaflet-top leaflet-right"></div><div class="leaflet-bottom leaflet-left"></div><div class="leaflet-bottom leaflet-right"><div class="leaflet-control-attribution leaflet-control"><a href="https://leafletjs.com/" title="A JavaScript library for interactive maps"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="8" viewBox="0 0 12 8" class="leaflet-attribution-flag"><path fill="#4C7BE1" d="M0 0h12v4H0z"></path><path fill="#FFD500" d="M0 4h12v3H0z"></path><path fill="#E0BC00" d="M0 7h12v1H0z"></path></svg> Leaflet</a> <span aria-hidden="true">|</span> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/">CARTO</a></div></div></div></div>
+
+    <!-- Legend -->
+    <div class="legend">
+      <div class="legend-title">Legend</div>
+      <div class="legend-row"><span class="legend-swatch" style="background:#c8472b"></span>ALC Center</div>
+      <div class="legend-row"><span class="legend-swatch" style="background:rgba(200,71,43,0.25);border:1px solid #c8472b"></span>District boundary</div>
+      <div class="legend-row"><span class="legend-swatch" style="background:linear-gradient(90deg,#3b82f6,#eab308,#ef4444)"></span>Heat density</div>
+    </div>
+
+    <!-- Loader -->
+    <div class="loader" id="loader">Loading map data…</div>
+  </div>
+
+</div>
+
+<!-- ============================================
+     SCRIPTS
+     ============================================ -->
+<script src="index_files/leaflet.js"></script>
+<script src="index_files/leaflet.markercluster.js"></script>
+<script src="index_files/leaflet-heat.js"></script>
+<script src="index_files/xlsx.full.min.js"></script>
+
+<script>
+/* =================================================================
+   ALC INTERACTIVE MAP DASHBOARD
+   Modular structure:
+     1. CONFIG & STATE
+     2. SAMPLE DATA (used until user uploads file)
+     3. MAP INITIALIZATION
+     4. DATA LOADING & PARSING
+     5. MARKER RENDERING (cluster, heat)
+     6. DISTRICT BOUNDARIES (GeoJSON)
+     7. FILTERING & SEARCH
+     8. UI WIRING
+   ================================================================= */
+
+/* ----- 1. CONFIG & STATE ----- */
+const CONFIG = {
+  // Maharashtra-centered default view (matches sample data region)
+  initialCenter: [19.0, 75.5],
+  initialZoom:   7,
+  // Public GeoJSON for Maharashtra district boundaries
+  districtsGeoJsonUrl: 'https://raw.githubusercontent.com/datameet/maps/master/States/Maharashtra/maharashtra.geojson',
+  tileLayer: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  tileAttribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
+  // Field-name mapping (handles spelling variations from real spreadsheets)
+  fieldMap: {
+    code:       ['Center Code', 'Centre Code', 'CenterCode', 'Code'],
+    name:       ['Center Name', 'Centre Name', 'CenterName', 'Name'],
+    coord:      ['Center Coordinator', 'Centre Coordinator', 'Coordinator'],
+    mobile:     ['Mobile No', 'Mobile No.', 'Mobile Number', 'Mobile', 'Phone'],
+    alcType:    ['ALC Type', 'Type'],
+    areaType:   ['Area Type', 'Area'],
+    city:       ['City'],
+    taluka:     ['Taluka', 'Tehsil', 'Tahsil'],
+    district:   ['District'],
+    address:    ['Address', 'Full Address'],
+    state:      ['State'],
+    partner:    ['Partner Pattern (Region)', 'Partner Pattern', 'Region', 'Partner'],
+    dcu:        ['DCU Region', 'DCU'],
+    rcu:        ['RCU Region', 'RCU'],
+    tp:         ['TP', 'TP Name', 'Training Partner'],
+    lat:        ['Latitude', 'Lat'],
+    lng:        ['Longitude', 'Lng', 'Lon', 'Long']
+  }
+};
+
+const STATE = {
+  records:        [],     // full dataset
+  filtered:       [],     // currently visible after filters
+  map:            null,
+  baseTiles:      null,
+  clusterLayer:   null,
+  plainLayer:     null,
+  heatLayer:      null,
+  districtsLayer: null,
+  districtCounts: {},     // { districtName: count }
+  flags: { useCluster: true, useHeat: false, showDistricts: true }
+};
+
+/* ----- 2. SAMPLE DATA ----- */
+// Realistic sample dataset matching user's schema (Maharashtra ALC centers)
+const SAMPLE_DATA = [
+  { 'Center Code':77210215, 'Center Name':'IT CAREER COMPUTER INSTITUTE', 'Center Coordinator':'Rajesh Pawar', 'Mobile No':'9822015673', 'ALC Type':'Urban', 'Area Type':'Tier-2', 'City':'Khed', 'Taluka':'Khed', 'District':'Pune', 'Address':'Shop 12, Main Market, Khed Town', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Pune RCU', 'TP':'Maharashtra Skills Pvt Ltd', 'Latitude':18.82765401, 'Longitude':74.00874688 },
+  { 'Center Code':46210441, 'Center Name':'ISHWARI COMPUTER INSTITUTE', 'Center Coordinator':'Sunita Deshmukh', 'Mobile No':'9421308812', 'ALC Type':'Rural', 'Area Type':'Tier-3', 'City':'Shirur (Kasar)', 'Taluka':'Shirur (Kasar)', 'District':'Beed', 'Address':'Near Bus Stand, Shirur Kasar', 'State':'Maharashtra', 'Partner Pattern (Region)':'Marathwada', 'DCU Region':'Aurangabad DCU', 'RCU Region':'Beed RCU', 'TP':'Marathwada Edu Trust', 'Latitude':18.99771202, 'Longitude':75.57783285 },
+  { 'Center Code':77210301, 'Center Name':'BHIMASHANKAR COMPUTER ACADEMY', 'Center Coordinator':'Anil Jadhav', 'Mobile No':'9890121234', 'ALC Type':'Urban', 'Area Type':'Tier-1', 'City':'Pune', 'Taluka':'Haveli', 'District':'Pune', 'Address':'Plot 45, FC Road, Shivajinagar', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Pune RCU', 'TP':'Maharashtra Skills Pvt Ltd', 'Latitude':18.5204, 'Longitude':73.8567 },
+  { 'Center Code':77210302, 'Center Name':'SAHYADRI TECH CENTER', 'Center Coordinator':'Pooja Mane', 'Mobile No':'9325671234', 'ALC Type':'Urban', 'Area Type':'Tier-1', 'City':'Pune', 'Taluka':'Haveli', 'District':'Pune', 'Address':'Kothrud, Pune', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Pune RCU', 'TP':'Sahyadri Education', 'Latitude':18.5074, 'Longitude':73.8077 },
+  { 'Center Code':77210303, 'Center Name':'PCMC SKILL HUB', 'Center Coordinator':'Vikram Shinde', 'Mobile No':'9970889911', 'ALC Type':'Urban', 'Area Type':'Tier-1', 'City':'Pimpri', 'Taluka':'Haveli', 'District':'Pune', 'Address':'Sector 18, Pimpri-Chinchwad', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Pune RCU', 'TP':'PCMC Training Co', 'Latitude':18.6298, 'Longitude':73.7997 },
+  { 'Center Code':77210404, 'Center Name':'JUNNAR LEARNING CENTER', 'Center Coordinator':'Mahesh Kale', 'Mobile No':'9881334455', 'ALC Type':'Rural', 'Area Type':'Tier-3', 'City':'Junnar', 'Taluka':'Junnar', 'District':'Pune', 'Address':'Old Town Road, Junnar', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Pune RCU', 'TP':'Maharashtra Skills Pvt Ltd', 'Latitude':19.2055, 'Longitude':73.8770 },
+  { 'Center Code':77210505, 'Center Name':'BARAMATI ACADEMY', 'Center Coordinator':'Sneha Patil', 'Mobile No':'9923445566', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-2', 'City':'Baramati', 'Taluka':'Baramati', 'District':'Pune', 'Address':'MIDC Road, Baramati', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Pune RCU', 'TP':'Baramati Foundation', 'Latitude':18.1514, 'Longitude':74.5772 },
+  { 'Center Code':22150201, 'Center Name':'MUMBAI METRO INSTITUTE', 'Center Coordinator':'Rohan Sharma', 'Mobile No':'9820012345', 'ALC Type':'Urban', 'Area Type':'Metro', 'City':'Mumbai', 'Taluka':'Andheri', 'District':'Mumbai Suburban', 'Address':'Andheri East, Mumbai', 'State':'Maharashtra', 'Partner Pattern (Region)':'Konkan', 'DCU Region':'Mumbai DCU', 'RCU Region':'Mumbai RCU', 'TP':'Mumbai Skills Pvt Ltd', 'Latitude':19.1136, 'Longitude':72.8697 },
+  { 'Center Code':22150202, 'Center Name':'BANDRA DIGITAL ACADEMY', 'Center Coordinator':'Priya Iyer', 'Mobile No':'9821112233', 'ALC Type':'Urban', 'Area Type':'Metro', 'City':'Mumbai', 'Taluka':'Bandra', 'District':'Mumbai Suburban', 'Address':'Linking Road, Bandra West', 'State':'Maharashtra', 'Partner Pattern (Region)':'Konkan', 'DCU Region':'Mumbai DCU', 'RCU Region':'Mumbai RCU', 'TP':'Mumbai Skills Pvt Ltd', 'Latitude':19.0596, 'Longitude':72.8295 },
+  { 'Center Code':22150203, 'Center Name':'THANE LEARNING HUB', 'Center Coordinator':'Amit Kulkarni', 'Mobile No':'9930445566', 'ALC Type':'Urban', 'Area Type':'Tier-1', 'City':'Thane', 'Taluka':'Thane', 'District':'Thane', 'Address':'Ghodbunder Road, Thane West', 'State':'Maharashtra', 'Partner Pattern (Region)':'Konkan', 'DCU Region':'Mumbai DCU', 'RCU Region':'Thane RCU', 'TP':'Thane Education Society', 'Latitude':19.2183, 'Longitude':72.9781 },
+  { 'Center Code':51120601, 'Center Name':'NAGPUR CENTRAL TRAINING', 'Center Coordinator':'Deepak Wankhede', 'Mobile No':'9422667788', 'ALC Type':'Urban', 'Area Type':'Tier-1', 'City':'Nagpur', 'Taluka':'Nagpur (Urban)', 'District':'Nagpur', 'Address':'Sitabuldi Main Road, Nagpur', 'State':'Maharashtra', 'Partner Pattern (Region)':'Vidarbha', 'DCU Region':'Nagpur DCU', 'RCU Region':'Nagpur RCU', 'TP':'Vidarbha Skills', 'Latitude':21.1458, 'Longitude':79.0882 },
+  { 'Center Code':51120602, 'Center Name':'GONDIA RURAL INSTITUTE', 'Center Coordinator':'Sandeep Meshram', 'Mobile No':'9890778899', 'ALC Type':'Rural', 'Area Type':'Tier-3', 'City':'Gondia', 'Taluka':'Gondia', 'District':'Gondia', 'Address':'Civil Lines, Gondia', 'State':'Maharashtra', 'Partner Pattern (Region)':'Vidarbha', 'DCU Region':'Nagpur DCU', 'RCU Region':'Gondia RCU', 'TP':'Vidarbha Skills', 'Latitude':21.4602, 'Longitude':80.1957 },
+  { 'Center Code':41230701, 'Center Name':'AURANGABAD HERITAGE CENTER', 'Center Coordinator':'Nikhil Joshi', 'Mobile No':'9881445566', 'ALC Type':'Urban', 'Area Type':'Tier-2', 'City':'Aurangabad', 'Taluka':'Aurangabad', 'District':'Aurangabad', 'Address':'Cidco, Aurangabad', 'State':'Maharashtra', 'Partner Pattern (Region)':'Marathwada', 'DCU Region':'Aurangabad DCU', 'RCU Region':'Aurangabad RCU', 'TP':'Marathwada Edu Trust', 'Latitude':19.8762, 'Longitude':75.3433 },
+  { 'Center Code':41230702, 'Center Name':'JALNA SKILL DEVELOPMENT', 'Center Coordinator':'Rohit Pawar', 'Mobile No':'9921334455', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-3', 'City':'Jalna', 'Taluka':'Jalna', 'District':'Jalna', 'Address':'MIDC, Jalna', 'State':'Maharashtra', 'Partner Pattern (Region)':'Marathwada', 'DCU Region':'Aurangabad DCU', 'RCU Region':'Jalna RCU', 'TP':'Marathwada Edu Trust', 'Latitude':19.8413, 'Longitude':75.8864 },
+  { 'Center Code':46210442, 'Center Name':'BEED COMPUTER ACADEMY', 'Center Coordinator':'Suresh Gaikwad', 'Mobile No':'9421556677', 'ALC Type':'Urban', 'Area Type':'Tier-3', 'City':'Beed', 'Taluka':'Beed', 'District':'Beed', 'Address':'Subhash Road, Beed', 'State':'Maharashtra', 'Partner Pattern (Region)':'Marathwada', 'DCU Region':'Aurangabad DCU', 'RCU Region':'Beed RCU', 'TP':'Marathwada Edu Trust', 'Latitude':18.9891, 'Longitude':75.7585 },
+  { 'Center Code':31180801, 'Center Name':'NASHIK TECH CENTRE', 'Center Coordinator':'Vandana Patil', 'Mobile No':'9890221133', 'ALC Type':'Urban', 'Area Type':'Tier-1', 'City':'Nashik', 'Taluka':'Nashik', 'District':'Nashik', 'Address':'College Road, Nashik', 'State':'Maharashtra', 'Partner Pattern (Region)':'North', 'DCU Region':'Nashik DCU', 'RCU Region':'Nashik RCU', 'TP':'North MH Skills Pvt Ltd', 'Latitude':19.9975, 'Longitude':73.7898 },
+  { 'Center Code':31180802, 'Center Name':'MALEGAON LEARNING HUB', 'Center Coordinator':'Imran Sheikh', 'Mobile No':'9822445599', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-3', 'City':'Malegaon', 'Taluka':'Malegaon', 'District':'Nashik', 'Address':'Camp Road, Malegaon', 'State':'Maharashtra', 'Partner Pattern (Region)':'North', 'DCU Region':'Nashik DCU', 'RCU Region':'Nashik RCU', 'TP':'North MH Skills Pvt Ltd', 'Latitude':20.5579, 'Longitude':74.5287 },
+  { 'Center Code':62140901, 'Center Name':'KOLHAPUR DIGITAL ACADEMY', 'Center Coordinator':'Ashok Kadam', 'Mobile No':'9970334455', 'ALC Type':'Urban', 'Area Type':'Tier-2', 'City':'Kolhapur', 'Taluka':'Karveer', 'District':'Kolhapur', 'Address':'Shahupuri, Kolhapur', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Kolhapur DCU', 'RCU Region':'Kolhapur RCU', 'TP':'Kolhapur Skills Foundation', 'Latitude':16.7050, 'Longitude':74.2433 },
+  { 'Center Code':62140902, 'Center Name':'ICHALKARANJI TEXTILE INSTITUTE', 'Center Coordinator':'Sangita Mohite', 'Mobile No':'9923665577', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-3', 'City':'Ichalkaranji', 'Taluka':'Hatkanangle', 'District':'Kolhapur', 'Address':'Main Bazaar, Ichalkaranji', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Kolhapur DCU', 'RCU Region':'Kolhapur RCU', 'TP':'Kolhapur Skills Foundation', 'Latitude':16.6914, 'Longitude':74.4604 },
+  { 'Center Code':77211001, 'Center Name':'KARAD TECH ACADEMY', 'Center Coordinator':'Prashant Bhosale', 'Mobile No':'9881227733', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-3', 'City':'Karad', 'Taluka':'Karad', 'District':'Satara', 'Address':'Shaniwar Peth, Karad', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Satara RCU', 'TP':'Satara Edu Trust', 'Latitude':17.2849, 'Longitude':74.1846 },
+  { 'Center Code':77211002, 'Center Name':'SATARA SKILL CENTRE', 'Center Coordinator':'Mahesh Salunkhe', 'Mobile No':'9421998877', 'ALC Type':'Urban', 'Area Type':'Tier-2', 'City':'Satara', 'Taluka':'Satara', 'District':'Satara', 'Address':'Powai Naka, Satara', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Pune DCU', 'RCU Region':'Satara RCU', 'TP':'Satara Edu Trust', 'Latitude':17.6805, 'Longitude':74.0183 },
+  { 'Center Code':82161101, 'Center Name':'SOLAPUR LEARNING CENTRE', 'Center Coordinator':'Bhalchandra Kale', 'Mobile No':'9890664422', 'ALC Type':'Urban', 'Area Type':'Tier-2', 'City':'Solapur', 'Taluka':'Solapur North', 'District':'Solapur', 'Address':'Hotgi Road, Solapur', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Solapur DCU', 'RCU Region':'Solapur RCU', 'TP':'Solapur Skills', 'Latitude':17.6599, 'Longitude':75.9064 },
+  { 'Center Code':82161102, 'Center Name':'PANDHARPUR INSTITUTE', 'Center Coordinator':'Vikas Jagtap', 'Mobile No':'9881556644', 'ALC Type':'Rural', 'Area Type':'Tier-3', 'City':'Pandharpur', 'Taluka':'Pandharpur', 'District':'Solapur', 'Address':'Wakhari Road, Pandharpur', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Solapur DCU', 'RCU Region':'Solapur RCU', 'TP':'Solapur Skills', 'Latitude':17.6789, 'Longitude':75.3315 },
+  { 'Center Code':51121201, 'Center Name':'AMRAVATI HUB', 'Center Coordinator':'Manoj Deshmukh', 'Mobile No':'9421775533', 'ALC Type':'Urban', 'Area Type':'Tier-2', 'City':'Amravati', 'Taluka':'Amravati', 'District':'Amravati', 'Address':'Rajapeth, Amravati', 'State':'Maharashtra', 'Partner Pattern (Region)':'Vidarbha', 'DCU Region':'Amravati DCU', 'RCU Region':'Amravati RCU', 'TP':'Vidarbha Skills', 'Latitude':20.9320, 'Longitude':77.7523 },
+  { 'Center Code':51121202, 'Center Name':'AKOLA COMPUTER WORLD', 'Center Coordinator':'Sachin Wagh', 'Mobile No':'9890113355', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-3', 'City':'Akola', 'Taluka':'Akola', 'District':'Akola', 'Address':'Tilak Road, Akola', 'State':'Maharashtra', 'Partner Pattern (Region)':'Vidarbha', 'DCU Region':'Amravati DCU', 'RCU Region':'Akola RCU', 'TP':'Vidarbha Skills', 'Latitude':20.7002, 'Longitude':77.0082 },
+  { 'Center Code':62141301, 'Center Name':'SANGLI TECH CENTRE', 'Center Coordinator':'Anand Patil', 'Mobile No':'9922778833', 'ALC Type':'Urban', 'Area Type':'Tier-2', 'City':'Sangli', 'Taluka':'Miraj', 'District':'Sangli', 'Address':'Vishrambag, Sangli', 'State':'Maharashtra', 'Partner Pattern (Region)':'West', 'DCU Region':'Kolhapur DCU', 'RCU Region':'Sangli RCU', 'TP':'Kolhapur Skills Foundation', 'Latitude':16.8524, 'Longitude':74.5815 },
+  { 'Center Code':41231401, 'Center Name':'LATUR ACADEMY', 'Center Coordinator':'Ravindra Pawar', 'Mobile No':'9421665544', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-3', 'City':'Latur', 'Taluka':'Latur', 'District':'Latur', 'Address':'Ausa Road, Latur', 'State':'Maharashtra', 'Partner Pattern (Region)':'Marathwada', 'DCU Region':'Aurangabad DCU', 'RCU Region':'Latur RCU', 'TP':'Marathwada Edu Trust', 'Latitude':18.4088, 'Longitude':76.5604 },
+  { 'Center Code':41231402, 'Center Name':'NANDED DIGITAL INSTITUTE', 'Center Coordinator':'Gajanan Patil', 'Mobile No':'9881334477', 'ALC Type':'Urban', 'Area Type':'Tier-3', 'City':'Nanded', 'Taluka':'Nanded', 'District':'Nanded', 'Address':'Vazirabad, Nanded', 'State':'Maharashtra', 'Partner Pattern (Region)':'Marathwada', 'DCU Region':'Aurangabad DCU', 'RCU Region':'Nanded RCU', 'TP':'Marathwada Edu Trust', 'Latitude':19.1383, 'Longitude':77.3210 },
+  { 'Center Code':22151501, 'Center Name':'RAIGAD COASTAL ACADEMY', 'Center Coordinator':'Suresh Patil', 'Mobile No':'9923887766', 'ALC Type':'Rural', 'Area Type':'Tier-3', 'City':'Alibag', 'Taluka':'Alibag', 'District':'Raigad', 'Address':'Beach Road, Alibag', 'State':'Maharashtra', 'Partner Pattern (Region)':'Konkan', 'DCU Region':'Mumbai DCU', 'RCU Region':'Raigad RCU', 'TP':'Konkan Skills', 'Latitude':18.6414, 'Longitude':72.8722 },
+  { 'Center Code':22151502, 'Center Name':'RATNAGIRI INSTITUTE', 'Center Coordinator':'Devendra Sawant', 'Mobile No':'9890667788', 'ALC Type':'Semi-Urban', 'Area Type':'Tier-3', 'City':'Ratnagiri', 'Taluka':'Ratnagiri', 'District':'Ratnagiri', 'Address':'Maruti Mandir, Ratnagiri', 'State':'Maharashtra', 'Partner Pattern (Region)':'Konkan', 'DCU Region':'Mumbai DCU', 'RCU Region':'Ratnagiri RCU', 'TP':'Konkan Skills', 'Latitude':16.9944, 'Longitude':73.3002 }
+];
+
+/* ----- 3. MAP INITIALIZATION ----- */
+function initMap() {
+  STATE.map = L.map('map', {
+    center: CONFIG.initialCenter,
+    zoom:   CONFIG.initialZoom,
+    zoomControl: true,
+    preferCanvas: true   // big perf win for thousands of markers
+  });
+
+  STATE.baseTiles = L.tileLayer(CONFIG.tileLayer, {
+    attribution: CONFIG.tileAttribution,
+    maxZoom: 19,
+    subdomains: 'abcd'
+  }).addTo(STATE.map);
+
+  STATE.clusterLayer = L.markerClusterGroup({
+    showCoverageOnHover: false,
+    spiderfyOnMaxZoom:   true,
+    maxClusterRadius:    50,
+    chunkedLoading:      true   // smooth loading of large sets
+  });
+  STATE.plainLayer = L.layerGroup();
+}
+
+/* ----- 4. DATA LOADING & PARSING ----- */
+/** Locate a value in a row by trying multiple possible column names */
+function pick(row, candidates) {
+  for (const c of candidates) {
+    if (row[c] !== undefined && row[c] !== null && row[c] !== '') return row[c];
+  }
+  return '';
+}
+
+/** Normalize a raw row into our canonical schema */
+function normalizeRow(row) {
+  const lat = parseFloat(pick(row, CONFIG.fieldMap.lat));
+  const lng = parseFloat(pick(row, CONFIG.fieldMap.lng));
+  if (!isFinite(lat) || !isFinite(lng)) return null;
+  return {
+    code:     String(pick(row, CONFIG.fieldMap.code) || ''),
+    name:     String(pick(row, CONFIG.fieldMap.name) || 'Unnamed'),
+    coord:    String(pick(row, CONFIG.fieldMap.coord) || '—'),
+    mobile:   String(pick(row, CONFIG.fieldMap.mobile) || '—'),
+    alcType:  String(pick(row, CONFIG.fieldMap.alcType) || '—'),
+    areaType: String(pick(row, CONFIG.fieldMap.areaType) || '—'),
+    city:     String(pick(row, CONFIG.fieldMap.city) || '—'),
+    taluka:   String(pick(row, CONFIG.fieldMap.taluka) || '—'),
+    district: String(pick(row, CONFIG.fieldMap.district) || '—'),
+    address:  String(pick(row, CONFIG.fieldMap.address) || '—'),
+    state:    String(pick(row, CONFIG.fieldMap.state) || '—'),
+    partner:  String(pick(row, CONFIG.fieldMap.partner) || '—'),
+    dcu:      String(pick(row, CONFIG.fieldMap.dcu) || '—'),
+    rcu:      String(pick(row, CONFIG.fieldMap.rcu) || '—'),
+    tp:       String(pick(row, CONFIG.fieldMap.tp) || '—'),
+    lat, lng
+  };
+}
+
+function loadData(rawRows) {
+  STATE.records = rawRows.map(normalizeRow).filter(r => r !== null);
+  STATE.filtered = STATE.records.slice();
+  populateFilterOptions();
+  computeDistrictCounts();
+  applyFilters();
+  fitToData();
+}
+
+function handleFileUpload(file) {
+  showLoader(true);
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const wb = XLSX.read(e.target.result, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      loadData(rows);
+    } catch (err) {
+      alert('Failed to parse file: ' + err.message);
+    } finally {
+      showLoader(false);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+/* ----- 5. MARKER RENDERING ----- */
+/** Build the popup HTML for a center record */
+function buildPopup(r) {
+  const row = (k, v) => `<div class="popup-row"><div class="popup-key">${k}</div><div class="popup-val">${v || '—'}</div></div>`;
+  return `
+    <div class="popup">
+      <div class="popup-header">
+        <div class="popup-code">CODE · ${r.code}</div>
+        <div class="popup-name">${r.name}</div>
+      </div>
+      <div class="popup-body">
+        ${row('Coordinator', r.coord)}
+        ${row('Mobile', r.mobile)}
+        ${row('Type', `<span class="popup-pill">${r.alcType}</span> <span class="popup-pill" style="background:#e6e4dd;color:#5a6068">${r.areaType}</span>`)}
+        ${row('Location', `${r.city}, ${r.taluka}<br>${r.district}, ${r.state}`)}
+        ${row('Address', r.address)}
+        ${row('DCU', r.dcu)}
+        ${row('RCU', r.rcu)}
+        ${row('TP', r.tp)}
+      </div>
+    </div>`;
+}
+
+/** Custom circle marker — small, refined, on-brand */
+function makeMarker(r) {
+  const m = L.circleMarker([r.lat, r.lng], {
+    radius: 6,
+    fillColor: '#c8472b',
+    color: '#ffffff',
+    weight: 1.5,
+    opacity: 1,
+    fillOpacity: 0.9
+  });
+  m.bindPopup(buildPopup(r), { maxWidth: 340, autoPanPadding: [40, 40] });
+  m.on('mouseover', function() { this.setStyle({ radius: 8, fillOpacity: 1 }); });
+  m.on('mouseout',  function() { this.setStyle({ radius: 6, fillOpacity: 0.9 }); });
+  return m;
+}
+
+/** Render visible markers into clusterLayer OR plainLayer, depending on toggle */
+function renderMarkers() {
+  STATE.clusterLayer.clearLayers();
+  STATE.plainLayer.clearLayers();
+  STATE.map.removeLayer(STATE.clusterLayer);
+  STATE.map.removeLayer(STATE.plainLayer);
+
+  const target = STATE.flags.useCluster ? STATE.clusterLayer : STATE.plainLayer;
+  const markers = STATE.filtered.map(makeMarker);
+
+  if (STATE.flags.useCluster) {
+    STATE.clusterLayer.addLayers(markers);
+    STATE.map.addLayer(STATE.clusterLayer);
+  } else {
+    markers.forEach(m => STATE.plainLayer.addLayer(m));
+    STATE.map.addLayer(STATE.plainLayer);
+  }
+}
+
+/** Build / rebuild the heatmap layer */
+function renderHeat() {
+  if (STATE.heatLayer) {
+    STATE.map.removeLayer(STATE.heatLayer);
+    STATE.heatLayer = null;
+  }
+  if (!STATE.flags.useHeat) return;
+  const pts = STATE.filtered.map(r => [r.lat, r.lng, 0.6]);
+  STATE.heatLayer = L.heatLayer(pts, {
+    radius: 28,
+    blur: 22,
+    maxZoom: 11,
+    gradient: { 0.2: '#3b82f6', 0.5: '#eab308', 0.8: '#ef4444', 1.0: '#991b1b' }
+  }).addTo(STATE.map);
+}
+
+/* ----- 6. DISTRICT BOUNDARIES ----- */
+function computeDistrictCounts() {
+  STATE.districtCounts = {};
+  STATE.records.forEach(r => {
+    if (!r.district) return;
+    const key = r.district.trim().toLowerCase();
+    STATE.districtCounts[key] = (STATE.districtCounts[key] || 0) + 1;
+  });
+}
+
+function styleDistrict() {
+  return {
+    color:       '#c8472b',
+    weight:      1,
+    opacity:     0.7,
+    fillColor:   '#c8472b',
+    fillOpacity: 0.05
+  };
+}
+function styleDistrictHover() {
+  return { weight: 2.5, fillOpacity: 0.18, opacity: 1 };
+}
+
+async function loadDistricts() {
+  try {
+    const res = await fetch(CONFIG.districtsGeoJsonUrl);
+    if (!res.ok) throw new Error('Boundary fetch failed');
+    const gj = await res.json();
+
+    STATE.districtsLayer = L.geoJSON(gj, {
+      style: styleDistrict,
+      onEachFeature: (feature, layer) => {
+        // GeoJSON property name varies by source — try common ones
+        const props = feature.properties || {};
+        const dName = props.district || props.DISTRICT || props.NAME_2 || props.dtname || props.name || 'District';
+        const key = String(dName).trim().toLowerCase();
+        const count = STATE.districtCounts[key] || 0;
+
+        layer.bindTooltip(
+          `<strong>${dName}</strong><small>${count} ALC center${count === 1 ? '' : 's'}</small>`,
+          { sticky: true, className: 'district-tooltip', direction: 'top' }
+        );
+
+        layer.on('mouseover', e => e.target.setStyle(styleDistrictHover()));
+        layer.on('mouseout',  e => STATE.districtsLayer.resetStyle(e.target));
+      }
+    });
+
+    if (STATE.flags.showDistricts) STATE.districtsLayer.addTo(STATE.map);
+  } catch (err) {
+    console.warn('Could not load district boundaries:', err.message);
+  }
+}
+
+function toggleDistricts(on) {
+  STATE.flags.showDistricts = on;
+  if (!STATE.districtsLayer) return;
+  if (on) STATE.districtsLayer.addTo(STATE.map);
+  else STATE.map.removeLayer(STATE.districtsLayer);
+}
+
+/* ----- 7. FILTERING & SEARCH ----- */
+function uniqueSorted(arr, key) {
+  return [...new Set(arr.map(r => r[key]).filter(v => v && v !== '—'))].sort();
+}
+
+function populateFilterOptions() {
+  const dSel = document.getElementById('filter-district');
+  const aSel = document.getElementById('filter-alctype');
+  dSel.innerHTML = '<option value="">All districts</option>';
+  aSel.innerHTML = '<option value="">All types</option>';
+  uniqueSorted(STATE.records, 'district').forEach(d => {
+    const o = document.createElement('option'); o.value = d; o.textContent = d; dSel.appendChild(o);
+  });
+  uniqueSorted(STATE.records, 'alcType').forEach(a => {
+    const o = document.createElement('option'); o.value = a; o.textContent = a; aSel.appendChild(o);
+  });
+}
+
+function populateTalukaOptions(districtValue) {
+  const tSel = document.getElementById('filter-taluka');
+  tSel.innerHTML = '<option value="">All talukas</option>';
+  if (!districtValue) { tSel.disabled = true; return; }
+  const pool = STATE.records.filter(r => r.district === districtValue);
+  uniqueSorted(pool, 'taluka').forEach(t => {
+    const o = document.createElement('option'); o.value = t; o.textContent = t; tSel.appendChild(o);
+  });
+  tSel.disabled = false;
+}
+
+function applyFilters() {
+  const q     = document.getElementById('search-input').value.trim().toLowerCase();
+  const dist  = document.getElementById('filter-district').value;
+  const tal   = document.getElementById('filter-taluka').value;
+  const type  = document.getElementById('filter-alctype').value;
+
+  STATE.filtered = STATE.records.filter(r => {
+    if (dist && r.district !== dist) return false;
+    if (tal  && r.taluka   !== tal)  return false;
+    if (type && r.alcType  !== type) return false;
+    if (q) {
+      const hay = (r.code + ' ' + r.name).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  renderMarkers();
+  renderHeat();
+  updateStats();
+}
+
+function updateStats() {
+  document.getElementById('stat-visible').textContent   = STATE.filtered.length.toLocaleString();
+  document.getElementById('stat-total').textContent     = STATE.records.length.toLocaleString();
+  document.getElementById('stat-districts').textContent = new Set(STATE.filtered.map(r => r.district)).size;
+  document.getElementById('stat-talukas').textContent   = new Set(STATE.filtered.map(r => r.taluka)).size;
+}
+
+function fitToData() {
+  if (!STATE.records.length) return;
+  const bounds = L.latLngBounds(STATE.records.map(r => [r.lat, r.lng]));
+  STATE.map.fitBounds(bounds, { padding: [40, 40], maxZoom: 11 });
+}
+
+/* ----- 8. UI WIRING ----- */
+function setSwitch(el, on) { el.classList.toggle('on', on); }
+
+function wireUI() {
+  // Search — real-time, debounced
+  let searchTimer;
+  document.getElementById('search-input').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(applyFilters, 120);
+  });
+
+  // District -> taluka cascade
+  document.getElementById('filter-district').addEventListener('change', e => {
+    populateTalukaOptions(e.target.value);
+    applyFilters();
+  });
+  document.getElementById('filter-taluka').addEventListener('change', applyFilters);
+  document.getElementById('filter-alctype').addEventListener('change', applyFilters);
+
+  // Reset
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    document.getElementById('search-input').value = '';
+    document.getElementById('filter-district').value = '';
+    document.getElementById('filter-alctype').value = '';
+    populateTalukaOptions('');
+    applyFilters();
+    fitToData();
+  });
+
+  // Layer toggles
+  const tCluster   = document.getElementById('toggle-cluster');
+  const tHeat      = document.getElementById('toggle-heat');
+  const tDistricts = document.getElementById('toggle-districts');
+
+  tCluster.addEventListener('click', () => {
+    STATE.flags.useCluster = !STATE.flags.useCluster;
+    setSwitch(tCluster, STATE.flags.useCluster);
+    renderMarkers();
+  });
+  tHeat.addEventListener('click', () => {
+    STATE.flags.useHeat = !STATE.flags.useHeat;
+    setSwitch(tHeat, STATE.flags.useHeat);
+    renderHeat();
+  });
+  tDistricts.addEventListener('click', () => {
+    const next = !STATE.flags.showDistricts;
+    setSwitch(tDistricts, next);
+    toggleDistricts(next);
+  });
+
+  // File upload
+  document.getElementById('file-input').addEventListener('change', e => {
+    if (e.target.files[0]) handleFileUpload(e.target.files[0]);
+  });
+
+  // Mobile sidebar toggle
+  document.getElementById('mobile-toggle').addEventListener('click', () => {
+    document.getElementById('sidebar').classList.toggle('open');
+  });
+  // Close sidebar when tapping the map on mobile
+  document.getElementById('map').addEventListener('click', () => {
+    if (window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('open');
+  });
+}
+
+function showLoader(on) {
+  document.getElementById('loader').classList.toggle('show', on);
+}
+
+/* ----- BOOTSTRAP ----- */
+window.addEventListener('DOMContentLoaded', async () => {
+  initMap();
+  wireUI();
+  loadData(SAMPLE_DATA);          // load sample so dashboard is interactive out of the box
+  await loadDistricts();          // async — overlay districts when ready
+});
+</script>
+
+
+
+</body></html>
